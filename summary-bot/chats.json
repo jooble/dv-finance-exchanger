@@ -6,7 +6,8 @@
     "scheduled": true
   },
   "DVFinance": {
-    "scheduled": true
+    "scheduled": true,
+    "weekly_offers": true
   },
   "DVHomeowners": {
     "scheduled": true

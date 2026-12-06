@@ -11,6 +11,14 @@ either on a daily schedule or on demand via the `/summary` command.
 - **On demand** (`/summary`): posts yesterday's summary to the current chat.
   In a group this is restricted to chat admins (or operators in
   `SUMMARY_ADMIN_IDS`); in a 1-on-1 DM with the bot anyone may run it.
+- **Weekly offers** (chats with `"weekly_offers": true`, currently only
+  DVFinance): on Saturdays, right after the daily summary, posts a separate
+  message "Наиболее актуальные и обсуждаемые офферы за неделю" — offers and
+  bonuses discussed in the chat over the previous Saturday–Friday week. Source:
+  `api_summary.php?date=<today>&chat=DVFinance&type=weekly_offers&key=...`
+  (returns the latest weekly digest generated before `date`; 404 if none).
+- **On demand** (`/offers`): posts the latest weekly offers digest to the
+  current chat (same permissions as `/summary`).
 
 ## `chats.json`
 
@@ -23,6 +31,7 @@ unless overridden by the optional fields below.
 | `scheduled`| boolean | yes      | Include this chat in the daily scheduled job. |
 | `chat_id`  | integer | no       | Telegram numeric chat id. Use for **private** groups/channels that have no public `@username`. When set, `@key` lookup is skipped and this id is used directly. |
 | `api_name` | string  | no       | The `chat` value sent to the summary API. Defaults to the JSON key. Use when the config key should differ from the name the summary site knows. |
+| `weekly_offers` | boolean | no | Post the weekly offers digest on Saturdays and enable `/offers`. Only DVFinance has a weekly digest. |
 
 The two lookups are independent:
 

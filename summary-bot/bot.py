@@ -59,6 +59,26 @@ def fetch_summary(chat: str, date: str) -> str | None:
     return text
 
 
+WEEKLY_OFFERS_HEADER = "Наиболее актуальные и обсуждаемые офферы за неделю"
+
+
+def fetch_weekly_offers(chat: str, date: str) -> str | None:
+    """Latest weekly offers digest as of `date` (Saturday -> the week ending Friday). None if not generated."""
+    resp = requests.get(API_URL, params={"date": date, "chat": chat, "type": "weekly_offers", "key": API_KEY}, timeout=120)
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    text = resp.text.strip()
+    if not text:
+        return None
+    # Replace the API's first line ("Офферы и бонусы DVFinance: 28.11 – 04.12.2026") with our header, keep the period.
+    first, _, rest = text.partition("\n")
+    period = first.split(":", 1)[1].strip() if first.startswith("Офферы и бонусы") and ":" in first else ""
+    if period:
+        text = rest.strip()
+    return f"{WEEKLY_OFFERS_HEADER}{' ' + period if period else ''}\n\n{text}"
+
+
 def send_message(chat_id: int, text: str) -> None:
     try:
         resp = requests.post(f"{TG}/sendMessage", json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown", "disable_web_page_preview": True}, timeout=30)
@@ -99,6 +119,33 @@ def run_for_chat(chat_id: int, chat_name: str) -> None:
     log.info("Posted summary to @%s", chat_name)
 
 
+def run_offers_for_chat(chat_id: int, chat_name: str) -> None:
+    """/offers: post the latest weekly offers digest to a chat with weekly_offers enabled."""
+    if not CHATS_CONFIG[chat_name].get("weekly_offers"):
+        send_message(chat_id, "Weekly offers are not enabled for this chat.")
+        return
+    today = datetime.now(LOCAL_TZ).strftime("%Y-%m-%d")
+    offers = fetch_weekly_offers(api_chat_name(chat_name), today)
+    send_message(chat_id, offers or "Подборка офферов за неделю пока не сформирована.")
+    log.info("Posted weekly offers to @%s (found=%s)", chat_name, offers is not None)
+
+
+def post_weekly_offers(chat_id: int, name: str) -> None:
+    """Saturday: post the weekly offers digest right after the daily summary."""
+    now = datetime.now(LOCAL_TZ)
+    if now.weekday() != 5 or not CHATS_CONFIG[name].get("weekly_offers"):
+        return
+    try:
+        offers = fetch_weekly_offers(api_chat_name(name), now.strftime("%Y-%m-%d"))
+        if offers is None:
+            log.info("No weekly offers digest for @%s, skipping", name)
+            return
+        send_message(chat_id, offers)
+        log.info("Posted weekly offers to @%s", name)
+    except Exception:
+        log.exception("Failed to post weekly offers to @%s", name)
+
+
 def run_all() -> None:
     """Scheduled job: post summaries to all chats the bot is in."""
     yesterday = (datetime.now(LOCAL_TZ) - timedelta(days=1)).strftime("%Y-%m-%d")
@@ -117,11 +164,13 @@ def run_all() -> None:
             summary = fetch_summary(api_chat_name(name), yesterday)
             if summary is None:
                 log.info("No meaningful summary for @%s, skipping", name)
-                continue
-            send_message(chat_id, summary)
-            log.info("Posted summary to @%s", name)
+            else:
+                send_message(chat_id, summary)
+                log.info("Posted summary to @%s", name)
         except Exception:
             log.exception("Failed to process @%s", name)
+
+        post_weekly_offers(chat_id, name)
 
 
 def delete_message(chat_id: int, message_id: int) -> None:
@@ -164,7 +213,7 @@ def poll_commands() -> None:
         user_id = msg.get("from", {}).get("id")
         chat_id = msg["chat"]["id"]
 
-        if text.startswith("/summary"):
+        if text.startswith("/summary") or text.startswith("/offers"):
             is_private = msg["chat"]["type"] == "private"
             is_operator = user_id in ADMIN_IDS
             if not is_private and not is_operator and not is_chat_admin(chat_id, user_id):
@@ -175,6 +224,10 @@ def poll_commands() -> None:
             if not chat_name:
                 send_message(chat_id, "This chat is not in the known list.")
                 log.info("/summary in unknown chat_id=%s", chat_id)
+                continue
+            if text.startswith("/offers"):
+                log.info("/offers triggered by user_id=%s in @%s", user_id, chat_name)
+                run_offers_for_chat(chat_id, chat_name)
                 continue
             log.info("/summary triggered by user_id=%s in @%s", user_id, chat_name)
             run_for_chat(chat_id, chat_name)
