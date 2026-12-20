@@ -79,7 +79,34 @@ def fetch_weekly_offers(chat: str, date: str) -> str | None:
     return f"{WEEKLY_OFFERS_HEADER}{' ' + period if period else ''}\n\n{text}"
 
 
+TELEGRAM_TEXT_LIMIT = 4096
+
+
+def split_message(text: str):
+    """Prefer paragraph, line and word boundaries, even for unbroken input."""
+    while len(text) > TELEGRAM_TEXT_LIMIT:
+        for separator in ("\n\n", "\n", " "):
+            cut = text.rfind(separator, 0, TELEGRAM_TEXT_LIMIT + 1)
+            if cut > 0 and text[:cut].strip():
+                break
+        else:
+            cut = TELEGRAM_TEXT_LIMIT
+        part = text[:cut].rstrip()
+        if part:
+            yield part
+        text = text[cut:].lstrip()
+    if text.strip():
+        yield text
+
+
 def send_message(chat_id: int, text: str) -> None:
+    for index, part in enumerate(split_message(text)):
+        if index:
+            time.sleep(1)
+        send_part(chat_id, part)
+
+
+def send_part(chat_id: int, text: str) -> None:
     try:
         resp = requests.post(f"{TG}/sendMessage", json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown", "disable_web_page_preview": True}, timeout=30)
         resp.raise_for_status()
